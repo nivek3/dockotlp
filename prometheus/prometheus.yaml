@@ -11,44 +11,20 @@ global:
 rule_files:
   - 'alert.rules'
 
+# Compose mounts the scrape jobs for the selected services.
+scrape_config_files:
+  - /etc/dockotlp/scrapes/*.yaml
+
 scrape_configs:
-  - job_name: 'nodeexporter'
-    scrape_interval: 5s
-    static_configs:
-      - targets: ['nodeexporter:9100']
-
-  - job_name: 'cadvisor'
-    scrape_interval: 15s
-    static_configs:
-      - targets: ['cadvisor:8080']
-
   - job_name: 'prometheus'
     scrape_interval: 10s
     static_configs:
       - targets: ['localhost:9090']
 
-  - job_name: 'pushgateway'
-    scrape_interval: 10s
-    honor_labels: true
-    static_configs:
-      - targets: ['pushgateway:9091']
-
-  - job_name: 'tempo'
-    scrape_interval: 5s
-    static_configs:
-      - targets: ['tempo:3200']
-
-  - job_name: 'loki'
-    scrape_interval: 5s
-    static_configs:
-      - targets: ['loki:3100']
-
 alerting:
   alertmanagers:
-    - scheme: http
-      static_configs:
-        - targets:
-            - 'alertmanager:9093'
+    - file_sd_configs:
+        - files: [/etc/dockotlp/alertmanagers*.yaml]
 
 otlp:
   promote_resource_attributes:

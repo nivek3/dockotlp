@@ -1,10 +1,30 @@
+networks:
+  monitor-net:
+    driver: bridge
+
+x-service: &service
+  restart: unless-stopped
+  networks: [monitor-net]
+  labels:
+    org.label-schema.group: monitoring
+
+# The standalone exporter file uses host networking.
+x-host-agent: &host-agent
+  <<: *service
+  network_mode: !reset null
+  labels: !override
+    org.label-schema.group: monitoring
+
 services:
   prometheus:
+    <<: *service
     image: prom/prometheus:v3.17.0
     container_name: prometheus
     volumes:
-      - ./prometheus:/etc/prometheus
+      - ./prometheus:/etc/prometheus:ro
       - ./data/prometheus:/prometheus
+      - ./prometheus/monitoring.yaml:/etc/dockotlp/scrapes/monitoring.yaml:ro
+      - ./prometheus/alertmanagers.yaml:/etc/dockotlp/alertmanagers.yaml:ro
     command:
       - '--config.file=/etc/prometheus/prometheus.yaml'
       - '--storage.tsdb.path=/prometheus'
@@ -16,6 +36,7 @@ services:
       - 9090
 
   alertmanager:
+    <<: *service
     image: prom/alertmanager:v0.35.1
     container_name: alertmanager
     volumes:
@@ -28,19 +49,22 @@ services:
       - 9093
 
   pushgateway:
+    <<: *service
     image: prom/pushgateway:v1.11.4
     container_name: pushgateway
     expose:
       - 9091
 
   grafana:
+    <<: *service
     image: grafana/grafana:13.4.1
     container_name: grafana
     volumes:
       - ./data/grafana:/var/lib/grafana
-      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
-      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
-      - ./grafana/dashboards:/etc/grafana/otlp:ro
+      - ./grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/monitoring.yaml:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/monitoring:ro
+      - ./grafana/provisioning/datasources/00-legacy.yaml:/etc/grafana/provisioning/datasources/00-legacy.yaml:ro
+      - ./grafana/provisioning/datasources/prometheus.yaml:/etc/grafana/provisioning/datasources/prometheus.yaml:ro
       - ./grafana/grafana.ini:/etc/grafana/grafana.ini:ro
     environment:
       - GF_SERVER_ROOT_URL=${GF_SERVER_ROOT_URL:-http://localhost:${GRAFANA_PORT:-3000}}
@@ -52,8 +76,7 @@ services:
       test:
         - CMD-SHELL
         - >-
-          for url in localhost:3000/api/health otel-collector:13133/
-          prometheus:9090/-/ready tempo:3200/ready loki:3100/ready;
+          for url in localhost:3000/api/health prometheus:9090/-/ready;
           do wget -q -T 2 -O /dev/null "http://$$url" || exit 1; done
       interval: 5s
       timeout: 12s
@@ -63,3 +86,28 @@ services:
       - 3000
     ports:
       - '${GRAFANA_PORT:-3000}:3000'
+
+  # Host collection — shared with docker-compose.exporters.yaml
+  nodeexporter:
+    <<: *host-agent
+    extends: { file: docker-compose.exporters.yaml, service: nodeexporter }
+    expose: [9100]
+
+  cadvisor:
+    <<: *host-agent
+    extends: { file: docker-compose.exporters.yaml, service: cadvisor }
+    expose: [8080]
+    # Only the standalone Linux exporter mounts /cgroup.
+    volumes: !override
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+
+  alloy:
+    <<: *host-agent
+    extends: { file: docker-compose.exporters.yaml, service: alloy }
+    profiles: [logs]
+    expose: [12345]
+    environment:
+      LOKI_HOST: ${LOKI_HOST:-loki:3100}

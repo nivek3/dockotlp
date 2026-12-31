@@ -9,8 +9,8 @@ use one Grafana and one Prometheus.
 | --- | --- | --- |
 | [Grafana and Prometheus](#grafana-and-prometheus) | `docker-compose.yaml` (default) | 2 |
 | [Application telemetry](#application-telemetry) | Base + `docker-compose.otel.yaml` | 5 |
-| [Host monitoring](#host-monitoring) | Base + `docker-compose.monitoring.yaml` | 6 |
-| [Combined stack](#combined-stack) | Base + both optional files | 9, or 10 with `--profile logs` |
+| [Host monitoring](#host-monitoring) | Base + `docker-compose.monitoring.yaml` | 5 |
+| [Combined stack](#combined-stack) | Base + both optional files | 8, or 9 with `--profile logs` |
 | [Remote exporters](#remote-exporters) | `docker-compose.exporters.yaml` alone on a separate host | 3 |
 
 The OTEL and monitoring files extend the base and cannot run on their own.
@@ -26,15 +26,16 @@ Start from a fresh checkout. Remote hosts can skip to [Remote exporters](#remote
 ```sh
 git clone https://github.com/nivek3/dockotlp.git
 cd dockotlp
-mkdir -p data/alertmanager data/grafana data/loki data/prometheus data/tempo
+mkdir -p data/grafana data/loki data/prometheus data/tempo
 cp grafana/grafana.ini.sample grafana/grafana.ini
 cp .env.sample .env
 ```
 
 Set a nonempty `GF_SECURITY_ADMIN_PASSWORD` in `.env`. The initial username
 defaults to `admin`. Set `GF_SERVER_ROOT_URL` for a reverse proxy if needed.
-Keep Grafana, OTLP and Loki behind trusted network controls. OTLP and Loki
-accept unauthenticated traffic.
+Published ports default to loopback. For remote clients, set the relevant
+[bind address](#endpoints) before starting. OTLP and Loki accept unauthenticated
+traffic, so restrict access to trusted clients.
 
 The container users need write access to their data directories. For a fresh
 installation on Linux with rootful Docker and no user namespace remapping,
@@ -42,7 +43,7 @@ set ownership on the empty directories using the pinned images' user IDs.
 
 ```sh
 sudo chown 472 data/grafana
-sudo chown 65534 data/prometheus data/alertmanager
+sudo chown 65534 data/prometheus
 sudo chown 10001 data/tempo data/loki
 ```
 
@@ -75,7 +76,7 @@ Tempo and Loki. The Collector also forwards application metrics to Prometheus.
 
 ## Host monitoring
 
-On a trusted Linux host, add [Alertmanager, Pushgateway, Node Exporter and cAdvisor](docker-compose.monitoring.yaml).
+On a trusted Linux host, add [Pushgateway, Node Exporter and cAdvisor](docker-compose.monitoring.yaml).
 Keep [docker-compose.exporters.yaml](docker-compose.exporters.yaml) alongside it.
 Compose reuses the host agents on `monitor-net`. Node Exporter reads the host
 filesystem and cAdvisor needs privileged access and `/dev/kmsg`.
@@ -86,8 +87,11 @@ docker compose -f docker-compose.yaml -f docker-compose.monitoring.yaml up -d --
 
 Open [Grafana dashboards](http://127.0.0.1:3000/dashboards) and select **Docker Host**
 or **Docker Containers**. Prometheus scrapes itself, Node Exporter, cAdvisor and
-Pushgateway. [Alertmanager](alertmanager/config.yaml) accepts [alerts](prometheus/alert.rules)
-locally. Configure a notification receiver and route for external delivery.
+Pushgateway. Prometheus evaluates [alert rules](prometheus/alert.rules) locally.
+To see firing alerts, select **Prometheus** in [Grafana Explore](http://127.0.0.1:3000/explore)
+and query `ALERTS{alertstate="firing"}`. An empty result means no alerts
+are currently firing. The stack sends no external notifications.
+
 The base Prometheus accepts OTLP metrics on the internal network. This group
 leaves the Collector and Loki off and does not publish ports 4317 or 4318.
 
@@ -111,7 +115,7 @@ The combined stack loads both sets of dashboards and all six scrape targets.
 docker compose -f docker-compose.yaml -f docker-compose.otel.yaml -f docker-compose.monitoring.yaml --profile logs up -d --wait
 ```
 
-Omit `--profile logs` to run nine services without Alloy. cAdvisor still has
+Omit `--profile logs` to run eight services without Alloy. cAdvisor still has
 privileged access to the host, including `/var/run`.
 The `logs` profile starts [Alloy](alloy/config.alloy) and forwards Docker logs
 to `loki:3100`. With monitoring alone, enable this profile only when you set
@@ -122,6 +126,11 @@ to `loki:3100`. With monitoring alone, enable this profile only when you set
 Use the same files and profiles for `ps`, `logs` and `down` as for `up`.
 You can add services by running `up` with the expanded file list. Compose may
 recreate Grafana and Prometheus to load new mounts. Data stays in `data/`.
+When you leave the OTEL group, Grafana removes the data sources named
+`Tempo` and `Loki` in organization 1 and drops the Prometheus exemplar link.
+The log and trace data remains on disk. See [Upgrading](#upgrading) if you
+manage custom data sources.
+
 Before dropping a file or profile, stop the current selection to avoid
 leaving containers behind. To switch from telemetry to host monitoring, run
 
@@ -143,7 +152,7 @@ Run the standalone exporters on a different host to avoid name and port conflict
 
 To start extra services with plain `docker compose up -d --wait`, uncomment
 one `COMPOSE_FILE` line from [`.env.sample`](.env.sample) in `.env`. Keep the
-base file first. For the full ten-service stack on Linux, use both lines below.
+base file first. For the full nine-service stack on Linux, use both lines below.
 
 ```dotenv
 COMPOSE_FILE=docker-compose.yaml:docker-compose.otel.yaml:docker-compose.monitoring.yaml
@@ -157,11 +166,18 @@ return to the two base services.
 
 ## Endpoints
 
-| Published endpoint | Address on the Docker host | Port override |
-| --- | --- | --- |
-| Grafana | `http://127.0.0.1:3000` | `GRAFANA_PORT` |
-| OTLP/gRPC | `http://127.0.0.1:4317` | `OTLP_GRPC_PORT` |
-| OTLP/HTTP | `http://127.0.0.1:4318` | `OTLP_HTTP_PORT` |
+| Endpoint | Default host address | Bind address in `.env` | Port override |
+| --- | --- | --- | --- |
+| Grafana | `http://127.0.0.1:3000` | `GRAFANA_BIND_IP` | `GRAFANA_PORT` |
+| OTLP/gRPC | `http://127.0.0.1:4317` | `OTLP_BIND_IP` | `OTLP_GRPC_PORT` |
+| OTLP/HTTP | `http://127.0.0.1:4318` | `OTLP_BIND_IP` | `OTLP_HTTP_PORT` |
+| Loki | `http://127.0.0.1:3100` | `LOKI_BIND_IP` | Fixed at 3100 |
+
+Set a bind variable to an IP assigned to the Docker host to allow remote
+access to that endpoint. For example, `LOKI_BIND_IP=192.168.1.20` lets
+remote Alloy instances reach Loki on that interface while Grafana and OTLP
+stay on loopback. Use `0.0.0.0` only if you intend to publish on all IPv4
+interfaces. Container-to-container traffic still uses service names.
 
 To avoid a port conflict, prefix the Compose command with
 `GRAFANA_PORT=3400 OTLP_GRPC_PORT=24317 OTLP_HTTP_PORT=24318`.
@@ -170,7 +186,7 @@ The base publishes Grafana on the host. The OTLP group also publishes
 both OTLP ports and Loki (3100). The Collector health endpoint (13133) and
 dynamic Tempo ports are loopback-only. Use
 `docker compose -f docker-compose.yaml -f docker-compose.otel.yaml port tempo 3200` to find the query port.
-Prometheus (9090), Alertmanager (9093), Pushgateway (9091), Node Exporter
+Prometheus (9090), Pushgateway (9091), Node Exporter
 (9100), cAdvisor (8080) and Alloy (12345) use internal ports on `monitor-net`
 when present. Remote exporters use the host network.
 
@@ -199,8 +215,7 @@ service menu lists traced services. Leave **All** selected or type a service
 name for applications that only export logs or metrics.
 
 In [Explore](http://127.0.0.1:3000/explore), try these queries with the
-provisioned [Prometheus](grafana/provisioning/datasources/prometheus.yaml),
-[Tempo and Loki](grafana/provisioning/datasources/datasource.yaml) data sources.
+[provisioned Prometheus, Tempo and Loki data sources](grafana/provisioning/datasources/datasource.yaml).
 
 | Source and UID | Query |
 | --- | --- |
@@ -226,7 +241,9 @@ default ports. Stop DockOTLP or choose alternate ports first.
 On another trusted Linux host, you only need
 [docker-compose.exporters.yaml](docker-compose.exporters.yaml) and
 [alloy/config.alloy](alloy/config.alloy) in their original relative locations.
-Alloy defaults to `loki:3100`. If the remote host cannot resolve `loki`,
+On the monitoring host, enable the OTEL group, set `LOKI_BIND_IP` to a
+reachable private IP and limit port 3100 to trusted hosts. On the remote
+host, Alloy defaults to `loki:3100`. If it cannot resolve `loki`,
 set `LOKI_HOST=your-monitoring-host:3100` in its `.env` file for future
 restarts and recreations, or override it for a single Compose command.
 
@@ -241,6 +258,18 @@ to those ports and the Alloy HTTP server (12345) to trusted hosts.
 
 ## Upgrading
 
+**Review the startup changes before switching.**
+
+- The standalone Alertmanager service has been removed. Stop the previous
+  stack from its old checkout first. Existing `data/alertmanager` files are
+  left untouched. Migrate any custom notification routing separately.
+- Host ports now bind to `127.0.0.1` by default. Configure the [bind addresses](#endpoints)
+  for remote access, including remote Alloy, before restarting.
+- DockOTLP manages the names `Prometheus`, `Tempo` and `Loki` in Grafana
+  organization 1. Rename or export any unrelated data sources with those
+  names first. Starting without OTEL explicitly removes `Tempo` and `Loki`
+  by name, including any custom entries with those names.
+
 **Check log retention before starting Loki.** The [Loki compactor](loki/loki.yaml)
 now enforces the 30-day retention period on stored logs, including existing
 data. Back up historical logs first. To keep logs longer, adjust
@@ -251,14 +280,13 @@ Manual deletion requests are disabled.
 1. Pause writers, let the old stack flush and stop it using the old checkout.
    Back up `data/`, `grafana/grafana.ini` and `.env`. Keep the old image
    references for rollback.
-2. Plain `docker compose up` now starts only Grafana and Prometheus. To retain
-   the original ten services, use the [combined stack](#combined-stack) with
+2. Plain `docker compose up` now starts only Grafana and Prometheus. For all
+   nine services, use the [combined stack](#combined-stack) with
    `--profile logs` or [set a default](#set-a-default). If you already use
    `COMPOSE_FILE`, put `docker-compose.yaml` first. Set a Grafana password.
    Setting the variable does not reset an existing account. Grafana recreates
    the Prometheus data source by name on startup and does the same for Loki
-   when the OTEL file is loaded. Removing the OTEL file prunes the Tempo and
-   Loki data sources it provisioned. Backend data stays in `data/`. Update custom dashboards
+   when the OTEL file is loaded. Update custom dashboards
    that refer to generated UIDs such as `PBFA97CFB590B2093` to use `prometheus`
    and `loki`.
 3. [Tempo 3 monolithic mode](https://grafana.com/docs/tempo/latest/set-up-for-tracing/setup-tempo/migrate-to-3/#migrate-a-monolithic-deployment)

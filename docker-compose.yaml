@@ -16,8 +16,6 @@ services:
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - ./data/prometheus:/prometheus
-      # The monitoring overlay replaces this empty target list.
-      - ./prometheus/alertmanagers.empty.yaml:/etc/dockotlp/alertmanagers.yaml:ro
     command:
       - '--config.file=/etc/prometheus/prometheus.yaml'
       - '--storage.tsdb.path=/prometheus'
@@ -34,7 +32,8 @@ services:
     container_name: grafana
     volumes:
       - ./data/grafana:/var/lib/grafana
-      - ./grafana/provisioning/datasources/prometheus.yaml:/etc/grafana/provisioning/datasources/prometheus.yaml:ro
+      # The OTEL overlay replaces this mount with the three-source configuration.
+      - ./grafana/provisioning/datasources/prometheus.yaml:/etc/grafana/provisioning/datasources/dockotlp.yaml:ro
       - ./grafana/grafana.ini:/etc/grafana/grafana.ini:ro
     environment:
       - GF_SERVER_ROOT_URL=${GF_SERVER_ROOT_URL:-http://localhost:${GRAFANA_PORT:-3000}}
@@ -55,4 +54,4 @@ services:
     expose:
       - 3000
     ports:
-      - '${GRAFANA_PORT:-3000}:3000'
+      - '${GRAFANA_BIND_IP:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000'

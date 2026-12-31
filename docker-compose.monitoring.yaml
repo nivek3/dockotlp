@@ -16,25 +16,11 @@ services:
   prometheus:
     volumes:
       - ./prometheus/monitoring.yaml:/etc/dockotlp/scrapes/monitoring.yaml:ro
-      - ./prometheus/alertmanagers.yaml:/etc/dockotlp/alertmanagers.yaml:ro
 
   grafana:
     volumes:
       - ./grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/monitoring.yaml:ro
       - ./grafana/provisioning/dashboards:/etc/grafana/monitoring:ro
-
-  alertmanager:
-    <<: *service
-    image: prom/alertmanager:v0.35.1
-    container_name: alertmanager
-    volumes:
-      - ./alertmanager:/etc/alertmanager
-      - ./data/alertmanager:/alertmanager
-    command:
-      - '--config.file=/etc/alertmanager/config.yaml'
-      - '--storage.path=/alertmanager'
-    expose:
-      - 9093
 
   pushgateway:
     <<: *service

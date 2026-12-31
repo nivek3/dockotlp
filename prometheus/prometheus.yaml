@@ -3,7 +3,7 @@ global:
   evaluation_interval: 15s
 
   # Attach these labels to any time series or alerts when communicating with
-  # external systems (federation, remote storage, Alertmanager).
+  # external systems (federation, remote storage).
   external_labels:
     monitor: 'docker-host-alpha'
 
@@ -20,11 +20,6 @@ scrape_configs:
     scrape_interval: 10s
     static_configs:
       - targets: ['localhost:9090']
-
-alerting:
-  alertmanagers:
-    - file_sd_configs:
-        - files: [/etc/dockotlp/alertmanagers.yaml]
 
 otlp:
   promote_resource_attributes:

@@ -1,23 +1,27 @@
 # DockOTLP
 
-Choose the services you need. The three Compose files live in the repository
-root. There is no default Compose file. Select one with `-f` or
-[set a default in `.env`](#set-a-default).
+By default, [docker-compose.yaml](docker-compose.yaml) starts **Grafana and
+Prometheus**. Add application telemetry, host monitoring or both by passing
+the base file first and each optional file with another `-f`. All combinations
+use one Grafana and one Prometheus.
 
-| Use case | Services | Docker host access |
+| Use case | Files to load | Total services |
 | --- | --- | --- |
-| [Application telemetry](#application-telemetry) | Collector, Tempo, Loki, Prometheus and Grafana | No privileged containers or Docker socket |
-| [Host monitoring](#host-monitoring) | Prometheus, Grafana, Alertmanager, Pushgateway, Node Exporter and cAdvisor | Linux host mounts and privileged cAdvisor |
-| [Combined stack](#combined-stack) | Both groups share Prometheus and Grafana. The `logs` profile adds Alloy for ten services total | Host monitoring plus Docker socket access for Alloy |
-| [Remote exporters](#remote-exporters) | Node Exporter, cAdvisor and Alloy on a separate host | Linux host networking, host mounts and Docker socket |
+| [Grafana and Prometheus](#grafana-and-prometheus) | `docker-compose.yaml` (default) | 2 |
+| [Application telemetry](#application-telemetry) | Base + `docker-compose.otel.yaml` | 5 |
+| [Host monitoring](#host-monitoring) | Base + `docker-compose.monitoring.yaml` | 6 |
+| [Combined stack](#combined-stack) | Base + both optional files | 9, or 10 with `--profile logs` |
+| [Remote exporters](#remote-exporters) | `docker-compose.exporters.yaml` alone on a separate host | 3 |
+
+The OTEL and monitoring files extend the base and cannot run on their own.
+To reuse a selection without typing `-f` each time, [set a default in `.env`](#set-a-default).
 
 Already running DockOTLP? Read [Upgrading](#upgrading) before replacing containers.
 
 ## Setup
 
 Use a current Docker Compose plugin with `up --wait`, [`!reset` and `!override`](https://docs.docker.com/reference/compose-file/merge/).
-For application telemetry, host monitoring or the combined stack, start from
-a fresh checkout. Remote hosts can skip directly to [Remote exporters](#remote-exporters).
+Start from a fresh checkout. Remote hosts can skip to [Remote exporters](#remote-exporters).
 
 ```sh
 git clone https://github.com/nivek3/dockotlp.git
@@ -42,30 +46,42 @@ sudo chown 65534 data/prometheus data/alertmanager
 sudo chown 10001 data/tempo data/loki
 ```
 
-## Application telemetry
+## Grafana and Prometheus
 
-Start the five services in [docker-compose.otel.yaml](docker-compose.otel.yaml).
-This group accepts OTLP metrics, traces and logs without collecting host data.
+After setup, choose one startup command. For the two base services, run
 
 ```sh
-docker compose -f docker-compose.otel.yaml up -d --wait
+docker compose up -d --wait
+```
+
+Open [Grafana Explore](http://127.0.0.1:3000/explore), select **Prometheus** and
+query `up{job="prometheus"}`. The value should be `1` after the first scrape.
+The base starts with no provisioned dashboards. The optional files add
+dashboards, data sources and scrape jobs for their services.
+
+## Application telemetry
+
+Add the [OpenTelemetry Collector, Tempo and Loki](docker-compose.otel.yaml)
+to receive OTLP metrics, traces and logs. This setup needs no privileged
+containers or Docker socket.
+
+```sh
+docker compose -f docker-compose.yaml -f docker-compose.otel.yaml up -d --wait
 ```
 
 Open [OTLP service overview](http://127.0.0.1:3000/d/dockotlp/otlp-service-overview)
 and [send telemetry](#send-and-explore-telemetry). Prometheus scrapes itself,
 Tempo and Loki. The Collector also forwards application metrics to Prometheus.
-This group has no Alertmanager. A `promtool check config` warning about an
-unmatched `alertmanagers*.yaml` pattern is expected here.
 
 ## Host monitoring
 
-On a trusted Linux host, start [docker-compose.monitoring.yaml](docker-compose.monitoring.yaml).
+On a trusted Linux host, add [Alertmanager, Pushgateway, Node Exporter and cAdvisor](docker-compose.monitoring.yaml).
 Keep [docker-compose.exporters.yaml](docker-compose.exporters.yaml) alongside it.
 Compose reuses the host agents on `monitor-net`. Node Exporter reads the host
 filesystem and cAdvisor needs privileged access and `/dev/kmsg`.
 
 ```sh
-docker compose -f docker-compose.monitoring.yaml up -d --wait
+docker compose -f docker-compose.yaml -f docker-compose.monitoring.yaml up -d --wait
 ```
 
 Open [Grafana dashboards](http://127.0.0.1:3000/dashboards) and select **Docker Host**
@@ -76,12 +92,12 @@ This group does not start an OTLP endpoint or Loki.
 
 ## Combined stack
 
-Keep all three files in the checkout. Put the monitoring file first so the
-OTLP readiness check also covers the Collector, Tempo and Loki. Compose merges
-Grafana and Prometheus by service name. One Prometheus scrapes all six targets.
+Keep all four files in the checkout. The monitoring file reuses definitions
+from the exporters file, so leave the exporters file out of the command.
+The combined stack loads both sets of dashboards and all six scrape targets.
 
 ```sh
-docker compose -f docker-compose.monitoring.yaml -f docker-compose.otel.yaml --profile logs up -d --wait
+docker compose -f docker-compose.yaml -f docker-compose.otel.yaml -f docker-compose.monitoring.yaml --profile logs up -d --wait
 ```
 
 Omit `--profile logs` to run nine services without Alloy. cAdvisor still has
@@ -93,38 +109,40 @@ to `loki:3100`. With monitoring alone, enable this profile only when you set
 ## Switch or stop a stack
 
 Use the same files and profiles for `ps`, `logs` and `down` as for `up`.
-Stop the current selection before switching. The groups share container names
-and store data under `data/`. For example, to switch from application telemetry
-to host monitoring, run the following commands.
+You can add services by running `up` with the expanded file list. Compose may
+recreate Grafana and Prometheus to load new mounts. Data stays in `data/`.
+Before dropping a file or profile, stop the current selection to avoid
+leaving containers behind. To switch from telemetry to host monitoring, run
 
 ```sh
-docker compose -f docker-compose.otel.yaml ps
-docker compose -f docker-compose.otel.yaml down
-docker compose -f docker-compose.monitoring.yaml up -d --wait
+docker compose -f docker-compose.yaml -f docker-compose.otel.yaml ps
+docker compose -f docker-compose.yaml -f docker-compose.otel.yaml down
+docker compose -f docker-compose.yaml -f docker-compose.monitoring.yaml up -d --wait
 ```
 
 To stop the combined stack with Docker log collection enabled, run
 
 ```sh
-docker compose -f docker-compose.monitoring.yaml -f docker-compose.otel.yaml --profile logs down
+docker compose -f docker-compose.yaml -f docker-compose.otel.yaml -f docker-compose.monitoring.yaml --profile logs down
 ```
 
 Run the standalone exporters on a different host to avoid name and port conflicts.
 
 ### Set a default
 
-To keep using `docker compose up -d --wait` without `-f`, choose a `COMPOSE_FILE`
-line in [`.env.sample`](.env.sample) and uncomment it in `.env`. For the full
-ten-service stack on Linux, use both lines below.
+To start extra services with plain `docker compose up -d --wait`, uncomment
+one `COMPOSE_FILE` line from [`.env.sample`](.env.sample) in `.env`. Keep the
+base file first. For the full ten-service stack on Linux, use both lines below.
 
 ```dotenv
-COMPOSE_FILE=docker-compose.monitoring.yaml:docker-compose.otel.yaml
+COMPOSE_FILE=docker-compose.yaml:docker-compose.otel.yaml:docker-compose.monitoring.yaml
 COMPOSE_PROFILES=logs
 ```
 
 Verify the selection with `docker compose config --services`. Use
 `docker compose down` before changing the defaults. Clear `COMPOSE_PROFILES`
-when switching away from Docker log collection.
+when switching away from Docker log collection. Remove both settings to
+return to the two base services.
 
 ## Endpoints
 
@@ -137,10 +155,10 @@ when switching away from Docker log collection.
 To avoid a port conflict, prefix the Compose command with
 `GRAFANA_PORT=3400 OTLP_GRPC_PORT=24317 OTLP_HTTP_PORT=24318`.
 
-Grafana is published on the host for both groups. The OTLP group also publishes
+The base publishes Grafana on the host. The OTLP group also publishes
 both OTLP ports and Loki (3100). The Collector health endpoint (13133) and
 dynamic Tempo ports are loopback-only. Use
-`docker compose -f docker-compose.otel.yaml port tempo 3200` to find the query port.
+`docker compose -f docker-compose.yaml -f docker-compose.otel.yaml port tempo 3200` to find the query port.
 Prometheus (9090), Alertmanager (9093), Pushgateway (9091), Node Exporter
 (9100), cAdvisor (8080) and Alloy (12345) use internal ports on `monitor-net`
 when present. Remote exporters use the host network.
@@ -213,11 +231,14 @@ to those ports and the Alloy HTTP server (12345) to trusted hosts.
 1. Pause writers, let the old stack flush and stop it using the old checkout.
    Back up `data/`, `grafana/grafana.ini` and `.env`. Keep the old image
    references for rollback.
-2. Choose the files above or [set a default](#set-a-default). The previous
-   `docker-compose.yaml` entry point has been removed. Use the combined stack
-   with `--profile logs` to retain the original ten services. Set a Grafana password.
-   Setting the variable does not reset an existing account. Prometheus and
-   Loki are reprovisioned by name on full-stack startup. Update custom dashboards
+2. Plain `docker compose up` now starts only Grafana and Prometheus. To retain
+   the original ten services, use the [combined stack](#combined-stack) with
+   `--profile logs` or [set a default](#set-a-default). If you already use
+   `COMPOSE_FILE`, put `docker-compose.yaml` first. Set a Grafana password.
+   Setting the variable does not reset an existing account. Grafana recreates
+   the Prometheus data source by name on startup and does the same for Loki
+   when the OTEL file is loaded. Removing the OTEL file prunes the Tempo and
+   Loki data sources it provisioned. Backend data stays in `data/`. Update custom dashboards
    that refer to generated UIDs such as `PBFA97CFB590B2093` to use `prometheus`
    and `loki`.
 3. [Tempo 3 monolithic mode](https://grafana.com/docs/tempo/latest/set-up-for-tracing/setup-tempo/migrate-to-3/#migrate-a-monolithic-deployment)

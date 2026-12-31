@@ -24,7 +24,7 @@ scrape_configs:
 alerting:
   alertmanagers:
     - file_sd_configs:
-        - files: [/etc/dockotlp/alertmanagers*.yaml]
+        - files: [/etc/dockotlp/alertmanagers.yaml]
 
 otlp:
   promote_resource_attributes:

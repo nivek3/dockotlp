@@ -1,9 +1,0 @@
-apiVersion: 1
-
-# Earlier releases generated different UIDs for these names.
-# Grafana cannot change them in place, so keep the existing replacement policy.
-deleteDatasources:
-  - name: Prometheus
-    orgId: 1
-  - name: Loki
-    orgId: 1

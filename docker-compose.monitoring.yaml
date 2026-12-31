@@ -1,7 +1,4 @@
-networks:
-  monitor-net:
-    driver: bridge
-
+# Load after docker-compose.yaml.
 x-service: &service
   restart: unless-stopped
   networks: [monitor-net]
@@ -17,23 +14,14 @@ x-host-agent: &host-agent
 
 services:
   prometheus:
-    <<: *service
-    image: prom/prometheus:v3.17.0
-    container_name: prometheus
     volumes:
-      - ./prometheus:/etc/prometheus:ro
-      - ./data/prometheus:/prometheus
       - ./prometheus/monitoring.yaml:/etc/dockotlp/scrapes/monitoring.yaml:ro
       - ./prometheus/alertmanagers.yaml:/etc/dockotlp/alertmanagers.yaml:ro
-    command:
-      - '--config.file=/etc/prometheus/prometheus.yaml'
-      - '--storage.tsdb.path=/prometheus'
-      - '--web.enable-lifecycle'
-      - '--enable-feature=exemplar-storage'
-      - '--web.enable-remote-write-receiver'
-      - '--web.enable-otlp-receiver'
-    expose:
-      - 9090
+
+  grafana:
+    volumes:
+      - ./grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/monitoring.yaml:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/monitoring:ro
 
   alertmanager:
     <<: *service
@@ -54,38 +42,6 @@ services:
     container_name: pushgateway
     expose:
       - 9091
-
-  grafana:
-    <<: *service
-    image: grafana/grafana:13.4.1
-    container_name: grafana
-    volumes:
-      - ./data/grafana:/var/lib/grafana
-      - ./grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/monitoring.yaml:ro
-      - ./grafana/provisioning/dashboards:/etc/grafana/monitoring:ro
-      - ./grafana/provisioning/datasources/00-legacy.yaml:/etc/grafana/provisioning/datasources/00-legacy.yaml:ro
-      - ./grafana/provisioning/datasources/prometheus.yaml:/etc/grafana/provisioning/datasources/prometheus.yaml:ro
-      - ./grafana/grafana.ini:/etc/grafana/grafana.ini:ro
-    environment:
-      - GF_SERVER_ROOT_URL=${GF_SERVER_ROOT_URL:-http://localhost:${GRAFANA_PORT:-3000}}
-      - GF_AUTH_ANONYMOUS_ENABLED=false
-      - GF_SECURITY_ADMIN_USER=${GF_SECURITY_ADMIN_USER:-admin}
-      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:?Set a Grafana admin password in .env}
-      - GF_USERS_ALLOW_SIGN_UP=${GF_USERS_ALLOW_SIGN_UP:-false}
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          for url in localhost:3000/api/health prometheus:9090/-/ready;
-          do wget -q -T 2 -O /dev/null "http://$$url" || exit 1; done
-      interval: 5s
-      timeout: 12s
-      start_period: 45s
-      retries: 12
-    expose:
-      - 3000
-    ports:
-      - '${GRAFANA_PORT:-3000}:3000'
 
   # Host collection — shared with docker-compose.exporters.yaml
   nodeexporter:

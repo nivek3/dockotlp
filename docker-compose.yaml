@@ -26,19 +26,19 @@ services:
     <<: *service
     extends: { file: compose/monitoring.yaml, service: grafana }
 
-  # Telemetry — OTLP ingestion, traces and logs
+  # OpenTelemetry — OTLP ingestion, traces and logs
   otel-collector:
     <<: *service
-    extends: { file: compose/telemetry.yaml, service: otel-collector }
+    extends: { file: compose/otel.yaml, service: otel-collector }
     depends_on: [prometheus, tempo, loki]
 
   tempo:
     <<: *service
-    extends: { file: compose/telemetry.yaml, service: tempo }
+    extends: { file: compose/otel.yaml, service: tempo }
 
   loki:
     <<: *service
-    extends: { file: compose/telemetry.yaml, service: loki }
+    extends: { file: compose/otel.yaml, service: loki }
 
   # Host collection — shared with docker-compose.exporters.yaml
   nodeexporter:

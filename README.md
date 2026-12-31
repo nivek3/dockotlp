@@ -5,35 +5,55 @@ Grafana with Prometheus, Tempo and Loki.
 
 | Choose | Start | Access |
 | --- | --- | --- |
-| [Local development](#local-development) | `docker compose -f compose.local.yaml up -d --wait` | Five services, loopback only |
-| [Full stack](#full-stack) | `docker compose up -d --wait` after setup | Adds Linux host metrics, Docker logs, alerts and Pushgateway |
+| [Full stack](#full-stack) | `docker compose up -d --wait` after setup | Ten services on a trusted Linux host |
 | [Remote exporters](#remote-exporters) | `docker compose -f docker-compose.exporters.yaml up -d` | Three agents on another Linux host |
-
-The local and full stacks use the same [Collector](otel/otel-collector.yaml), [Tempo](tempo/tempo.yaml),
-[Loki](loki/loki.yaml), [data sources](grafana/provisioning/datasources/datasource.yaml)
-and [service dashboard](grafana/dashboards/overview.json). The separate entry
-points keep the existing full-stack command and keep privileged containers and
-the Docker socket out of local development.
 
 Already running DockOTLP? Read [Upgrading](#upgrading) before replacing containers.
 
-## Local development
+## Full stack
 
-Use Docker with a Compose plugin that supports `up --wait`.
+Use a trusted Linux Docker host with a Compose plugin that supports `up --wait`. cAdvisor needs privileged access and
+`/dev/kmsg`. Node Exporter reads the host filesystem and Alloy uses the
+Docker socket to collect container logs. Review these mounts before starting.
+
+[docker-compose.yaml](docker-compose.yaml) connects the services on
+`monitor-net` and declares their startup dependencies. It loads service
+definitions with Compose [`extends`](https://docs.docker.com/compose/how-tos/multiple-compose-files/extends/).
+
+| Edit | Services |
+| --- | --- |
+| [compose/monitoring.yaml](compose/monitoring.yaml) | Prometheus, Alertmanager, Pushgateway and Grafana |
+| [compose/otel.yaml](compose/otel.yaml) | OpenTelemetry Collector, Tempo and Loki |
+| [compose/exporters.yaml](compose/exporters.yaml) | Node Exporter, cAdvisor and Alloy |
+
+Run Compose from the repository root. Keep the `compose/` directory alongside
+the entry files when copying a deployment. Use `docker compose config --services`
+to list the assembled stack after configuration.
+
+Clone the repository and prepare the data directories and configuration files.
 
 ```sh
 git clone https://github.com/nivek3/dockotlp.git
 cd dockotlp
-docker compose -f compose.local.yaml up -d --wait
+mkdir -p data/{alertmanager,grafana,loki,prometheus,tempo}
+cp grafana/grafana.ini.sample grafana/grafana.ini
+cp .env.sample .env
 ```
 
-Open [OTLP service overview](http://127.0.0.1:3000/d/dockotlp/otlp-service-overview).
-On a fresh installation, sign in with `admin` / `admin` and change the password.
-To choose initial credentials, set `GF_SECURITY_ADMIN_USER` and
-`GF_SECURITY_ADMIN_PASSWORD` before the first start. Anonymous access and sign-up
-are disabled. No environment file is required.
+Set a nonempty `GF_SECURITY_ADMIN_PASSWORD` in `.env` and optionally set
+`GF_SERVER_ROOT_URL` for a reverse proxy. Ensure the data directories are
+writable by the corresponding image users. Then start the stack.
 
-| Published endpoint | Default address | Port override |
+```sh
+docker compose up -d --wait
+docker compose ps
+```
+
+Open [OTLP service overview](http://127.0.0.1:3000/d/dockotlp/otlp-service-overview)
+and sign in with your configured Grafana credentials. The initial username
+defaults to `admin`. Grafana stores accounts and settings under `data/grafana`.
+
+| Published endpoint | Address on the Docker host | Port override |
 | --- | --- | --- |
 | Grafana | `http://127.0.0.1:3000` | `GRAFANA_PORT` |
 | OTLP/gRPC | `http://127.0.0.1:4317` | `OTLP_GRPC_PORT` |
@@ -41,9 +61,21 @@ are disabled. No environment file is required.
 
 To avoid a port conflict, prefix the Compose command with
 `GRAFANA_PORT=3400 OTLP_GRPC_PORT=24317 OTLP_HTTP_PORT=24318`.
-Stop with `docker compose -f compose.local.yaml down`. Grafana accounts and
-settings persist in the `grafana-data` volume. Treat local telemetry as
-disposable. Removing the volume also removes the Grafana database.
+Stop the stack with `docker compose down`.
+
+Grafana, both OTLP ports and Loki (3100) are published on host interfaces.
+Keep unauthenticated ingestion and Loki behind trusted network controls.
+The Collector health endpoint (13133) and dynamically assigned Tempo ports
+are loopback-only. Use `docker compose port tempo 3200` to find the latter.
+Prometheus (9090), Alertmanager (9093), Pushgateway (9091), Node Exporter
+(9100), cAdvisor (8080) and Alloy (12345) are internal to `monitor-net`.
+
+- [Prometheus](prometheus/prometheus.yaml) receives OTLP metrics, accepts
+  Tempo remote writes and scrapes six targets. [Host alerts](prometheus/alert.rules)
+  are enabled.
+- [Alertmanager](alertmanager/config.yaml) accepts alerts locally. Configure a
+  receiver and route before expecting external notifications.
+- [Alloy](alloy/config.alloy) sends Docker logs to `loki:3100` on the Compose network.
 
 ## Send and explore telemetry
 
@@ -56,16 +88,17 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 ```
 
 For OTLP/HTTP, use `http/protobuf` and the base URL `http://127.0.0.1:4318`.
-In the Compose network the Collector hostname is `collector` locally and
-`otel-collector` in the full stack.
+On `monitor-net`, use the [Collector](otel/otel-collector.yaml) hostname
+`otel-collector` instead of `127.0.0.1`.
 
-The dashboard shows server span rate, p95 duration, error rate, recent traces,
+The [dashboard](grafana/dashboards/overview.json) shows server span rate, p95 duration, error rate, recent traces,
 active metric series and logs. Tempo generates the top row from server spans.
 Allow time for a few exports and send repeated requests to see rates. The
 service menu lists traced services. Leave **All** selected or type a service
 name for applications that only export logs or metrics.
 
-In [Explore](http://127.0.0.1:3000/explore), try these queries.
+In [Explore](http://127.0.0.1:3000/explore), try these queries with the
+[provisioned data sources](grafana/provisioning/datasources/datasource.yaml).
 
 | Source and UID | Query |
 | --- | --- |
@@ -82,60 +115,9 @@ exemplars to traces. Service graphs need matching client and server spans.
 
 The [otel-kit microservices demo](https://github.com/nivek3/otel-kit/tree/main/examples/microservices#grafana-demo)
 runs two Axum services with k6 and its own LGTM backend. It uses overlapping
-default ports. Stop the standalone stack or choose alternate ports first.
+default ports. Stop DockOTLP or choose alternate ports first.
 
 [![HTTP traffic and response logs in the otel-kit demo](docs/otel-kit.png)](https://github.com/nivek3/otel-kit/tree/main/examples/microservices#grafana-demo)
-
-## Full stack
-
-Use a trusted Linux Docker host. cAdvisor needs privileged access and
-`/dev/kmsg`. Node Exporter reads the host filesystem and Alloy uses the
-Docker socket to collect container logs. Review these mounts before starting.
-
-[docker-compose.yaml](docker-compose.yaml) connects the services on
-`monitor-net` and declares their startup dependencies. It loads service
-definitions with Compose [`extends`](https://docs.docker.com/compose/how-tos/multiple-compose-files/extends/).
-
-| Edit | Services |
-| --- | --- |
-| [compose/monitoring.yaml](compose/monitoring.yaml) | Prometheus, Alertmanager, Pushgateway and Grafana |
-| [compose/telemetry.yaml](compose/telemetry.yaml) | OpenTelemetry Collector, Tempo and Loki |
-| [compose/exporters.yaml](compose/exporters.yaml) | Node Exporter, cAdvisor and Alloy |
-
-Run Compose from the repository root. Keep the `compose/` directory alongside
-the entry files when copying a deployment. Use `docker compose config --services`
-to list the assembled stack after configuration.
-
-On a fresh checkout, create writable data directories and configuration files.
-
-```sh
-mkdir -p data/{alertmanager,grafana,loki,prometheus,tempo}
-cp grafana/grafana.ini.sample grafana/grafana.ini
-cp .env.sample .env
-```
-
-Set a nonempty `GF_SECURITY_ADMIN_PASSWORD` in `.env` and optionally set
-`GF_SERVER_ROOT_URL` for a reverse proxy. Ensure the data directories are
-writable by the corresponding image users. Then start the stack.
-
-```sh
-docker compose up -d --wait
-docker compose ps
-```
-
-Grafana, both OTLP ports and Loki (3100) are published on host interfaces.
-Keep unauthenticated ingestion and Loki behind trusted network controls.
-The Collector health endpoint (13133) and dynamically assigned Tempo ports
-are loopback-only. Use `docker compose port tempo 3200` to find the latter.
-Prometheus (9090), Alertmanager (9093), Pushgateway (9091), Node Exporter
-(9100), cAdvisor (8080) and Alloy (12345) are internal to `monitor-net`.
-
-- [Prometheus](prometheus/prometheus.yaml) receives OTLP metrics, accepts
-  Tempo remote writes and scrapes six targets. [Host alerts](prometheus/alert.rules)
-  are enabled.
-- [Alertmanager](alertmanager/config.yaml) accepts alerts locally. Configure a
-  receiver and route before expecting external notifications.
-- [Alloy](alloy/config.alloy) sends Docker logs to `loki:3100` on the Compose network.
 
 ## Remote exporters
 
@@ -154,29 +136,24 @@ the Alloy HTTP server (12345) to trusted hosts.
 
 ## Upgrading
 
-1. Pause writers and let the old stack flush. Back up the stopped full-stack
-   `data/` directory, Grafana configuration and `.env`, or the local
-   `grafana-data` volume. Keep the old image references for rollback. Avoid
-   `down -v` when preserving local accounts.
+1. Pause writers, let the old stack flush and stop it. Back up `data/`,
+   `grafana/grafana.ini` and `.env`. Keep the old image references for rollback.
 2. Review overrides. The full stack requires an explicit Grafana password.
    Setting the variable does not reset an existing account. Prometheus and
    Loki are reprovisioned by name on full-stack startup. Update custom dashboards
    that refer to generated UIDs such as `PBFA97CFB590B2093` to use `prometheus`
-   and `loki`. The local stack already uses these UIDs.
+   and `loki`.
 3. [Tempo 3 monolithic mode](https://grafana.com/docs/tempo/latest/set-up-for-tracing/setup-tempo/migrate-to-3/#migrate-a-monolithic-deployment)
    uses the live-store without Kafka. Remove old ingester, compactor,
    generator traces storage and local-blocks settings from custom overrides.
    The full stack retains `/var/tempo/blocks` and a one-hour retention setting.
    [Tempo 3.1 writes vParquet5](https://grafana.com/docs/tempo/latest/set-up-for-tracing/setup-tempo/upgrade/).
    Test historical queries against a copy of your data before switching over.
-4. Pull the selected Compose file's images and start with its command above.
+4. Run `docker compose pull` and `docker compose up -d --wait`.
    Sign in to Grafana, verify all three signals in Explore and check a known historical trace.
    To roll back, stop the new stack and restore matching configuration,
    images and pre-upgrade backups together.
 
-The active Compose files now share the top-level service configurations.
-Only `local/prometheus.yaml` is specific to the five-service stack.
-The older standalone files under `local/` remain for existing bind mounts.
 The full stack no longer publishes unused Collector debug ports 1888, 8888,
 8889 and 55679. Check any port overrides before upgrading.
 

@@ -1,0 +1,3 @@
+exemplarTraceIdDestinations:
+  - name: traceID
+    datasourceUid: tempo

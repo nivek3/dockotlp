@@ -14,14 +14,8 @@ services:
     volumes:
       - ./grafana/provisioning/dashboards/otlp.yaml:/etc/grafana/provisioning/dashboards/otlp.yaml:ro
       - ./grafana/dashboards:/etc/grafana/otlp:ro
-      - ./grafana/provisioning/datasources/datasource.yaml:/etc/grafana/provisioning/datasources/dockotlp.yaml:ro
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          for url in localhost:3000/api/health otel-collector:13133/
-          prometheus:9090/-/ready tempo:3200/ready loki:3100/ready;
-          do wget -q -T 2 -O /dev/null "http://$$url" || exit 1; done
+      - ./grafana/provisioning/datasources/otel.yaml:/etc/grafana/provisioning/datasources/otel.yaml:ro
+      - ./grafana/provisioning/datasources/exemplars.yaml:/etc/dockotlp/prometheus.d/exemplars.yaml:ro
 
   otel-collector:
     <<: *service
@@ -40,6 +34,14 @@ services:
     <<: *service
     image: grafana/tempo:3.1.2
     container_name: tempo
+    # Tempo can take about 30s to drain its workers on shutdown.
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "/tempo", "-health", "-health.url=http://127.0.0.1:3200/ready"]
+      interval: 5s
+      timeout: 4s
+      start_period: 45s
+      retries: 12
     command: ['-config.file=/etc/tempo.yaml']
     volumes:
       - ./tempo/tempo.yaml:/etc/tempo.yaml:ro

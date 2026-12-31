@@ -55,8 +55,19 @@ After setup, choose one startup command. For the two base services, run
 docker compose up -d --wait
 ```
 
-Open [Grafana Explore](http://127.0.0.1:3000/explore), select **Prometheus** and
-query `up{job="prometheus"}`. The value should be `1` after the first scrape.
+To run just one service after setup, choose one of these commands.
+
+```sh
+docker compose up -d --wait grafana
+docker compose up -d --wait prometheus
+```
+
+Grafana checks only its own `/api/health`. It starts even when Prometheus
+is offline. The Prometheus data source remains configured and queries work
+once Prometheus is ready.
+
+With both services running, open [Grafana Explore](http://127.0.0.1:3000/explore),
+select **Prometheus** and query `up{job="prometheus"}`. The value should be `1` after the first scrape.
 The base starts with no provisioned dashboards. The optional files add
 dashboards, data sources and scrape jobs for their services.
 
@@ -68,6 +79,16 @@ containers or Docker socket.
 
 ```sh
 docker compose -f docker-compose.yaml -f docker-compose.otel.yaml up -d --wait
+```
+
+`--wait` checks Grafana, Prometheus and Tempo individually. It only waits
+for the Collector and Loki containers to start. Before sending test traffic
+to this or the combined stack, check both endpoints on the Docker host.
+Use the configured Loki address if you changed `LOKI_BIND_IP`.
+
+```sh
+curl -fsS --retry 30 --retry-connrefused --retry-delay 2 http://127.0.0.1:13133/
+curl -fsS --retry 30 --retry-connrefused --retry-delay 2 http://127.0.0.1:3100/ready
 ```
 
 Open [OTLP service overview](http://127.0.0.1:3000/d/dockotlp/otlp-service-overview)
@@ -214,8 +235,10 @@ Allow time for a few exports and send repeated requests to see rates. The
 service menu lists traced services. Leave **All** selected or type a service
 name for applications that only export logs or metrics.
 
-In [Explore](http://127.0.0.1:3000/explore), try these queries with the
-[provisioned Prometheus, Tempo and Loki data sources](grafana/provisioning/datasources/datasource.yaml).
+The OTEL file adds [Tempo and Loki](grafana/provisioning/datasources/otel.yaml)
+and [exemplar links](grafana/provisioning/datasources/exemplars.yaml) to the
+base [Prometheus configuration](grafana/provisioning/datasources/prometheus.yaml).
+Try these queries in [Explore](http://127.0.0.1:3000/explore).
 
 | Source and UID | Query |
 | --- | --- |
@@ -285,10 +308,9 @@ Manual deletion requests are disabled.
    `--profile logs` or [set a default](#set-a-default). If you already use
    `COMPOSE_FILE`, put `docker-compose.yaml` first. Set a Grafana password.
    Setting the variable does not reset an existing account. Grafana recreates
-   the Prometheus data source by name on startup and does the same for Loki
-   when the OTEL file is loaded. Update custom dashboards
-   that refer to generated UIDs such as `PBFA97CFB590B2093` to use `prometheus`
-   and `loki`.
+   the managed data sources by name on startup. Update custom dashboards
+   that refer to generated UIDs such as `PBFA97CFB590B2093` to use `prometheus`,
+   `tempo` or `loki` as appropriate.
 3. [Tempo 3 monolithic mode](https://grafana.com/docs/tempo/latest/set-up-for-tracing/setup-tempo/migrate-to-3/#migrate-a-monolithic-deployment)
    uses the live-store without Kafka. Remove old ingester, compactor,
    generator traces storage and local-blocks settings from custom overrides.

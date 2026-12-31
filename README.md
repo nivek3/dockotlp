@@ -12,9 +12,10 @@ Already running DockOTLP? Read [Upgrading](#upgrading) before replacing containe
 
 ## Full stack
 
-Use a trusted Linux Docker host with a Compose plugin that supports `up --wait`. cAdvisor needs privileged access and
-`/dev/kmsg`. Node Exporter reads the host filesystem and Alloy uses the
-Docker socket to collect container logs. Review these mounts before starting.
+Use a trusted Linux Docker host with a current Docker Compose plugin. cAdvisor
+needs privileged access and `/dev/kmsg`. Node Exporter reads the host filesystem
+and Alloy uses the Docker socket to collect container logs. Review these mounts
+before starting.
 
 [docker-compose.yaml](docker-compose.yaml) connects the services on
 `monitor-net` and declares their startup dependencies. It loads service
@@ -22,13 +23,15 @@ definitions with Compose [`extends`](https://docs.docker.com/compose/how-tos/mul
 
 | Edit | Services |
 | --- | --- |
-| [compose/monitoring.yaml](compose/monitoring.yaml) | Prometheus, Alertmanager, Pushgateway and Grafana |
-| [compose/otel.yaml](compose/otel.yaml) | OpenTelemetry Collector, Tempo and Loki |
-| [compose/exporters.yaml](compose/exporters.yaml) | Node Exporter, cAdvisor and Alloy |
+| [docker-compose.monitoring.yaml](docker-compose.monitoring.yaml) | Prometheus, Alertmanager, Pushgateway and Grafana |
+| [docker-compose.otel.yaml](docker-compose.otel.yaml) | OpenTelemetry Collector, Tempo and Loki |
+| [docker-compose.exporters.yaml](docker-compose.exporters.yaml) | Node Exporter, cAdvisor and Alloy |
 
-Run Compose from the repository root. Keep the `compose/` directory alongside
-the entry files when copying a deployment. Use `docker compose config --services`
-to list the assembled stack after configuration.
+Keep all four Compose files together in the repository root. Run
+`docker compose config --services` after setup to list the ten services.
+The main file uses [`!reset` and `!override`](https://docs.docker.com/reference/compose-file/merge/)
+to put exporters on the bridge network and omit the remote host's `/cgroup`
+mount. The standalone exporter command below keeps host networking.
 
 Clone the repository and prepare the data directories and configuration files.
 
@@ -121,9 +124,9 @@ default ports. Stop DockOTLP or choose alternate ports first.
 
 ## Remote exporters
 
-On another trusted Linux host, [docker-compose.exporters.yaml](docker-compose.exporters.yaml)
-reuses [the three exporter definitions](compose/exporters.yaml) with host
-networking. Keep [alloy/config.alloy](alloy/config.alloy) in the checkout.
+On another trusted Linux host, you only need
+[docker-compose.exporters.yaml](docker-compose.exporters.yaml) and
+[alloy/config.alloy](alloy/config.alloy) in their original relative locations.
 Set the monitoring host's address so Alloy can reach Loki.
 
 ```sh

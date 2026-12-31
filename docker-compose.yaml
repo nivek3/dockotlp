@@ -5,55 +5,63 @@ networks:
 x-service: &service
   restart: unless-stopped
   networks: [monitor-net]
-  labels:
+  # Use the bridge and stack labels even for standalone host exporters.
+  network_mode: !reset null
+  labels: !override
     org.label-schema.group: monitoring
 
 services:
   # Monitoring — metrics, alerting and dashboards
   prometheus:
     <<: *service
-    extends: { file: compose/monitoring.yaml, service: prometheus }
+    extends: { file: docker-compose.monitoring.yaml, service: prometheus }
 
   alertmanager:
     <<: *service
-    extends: { file: compose/monitoring.yaml, service: alertmanager }
+    extends: { file: docker-compose.monitoring.yaml, service: alertmanager }
 
   pushgateway:
     <<: *service
-    extends: { file: compose/monitoring.yaml, service: pushgateway }
+    extends: { file: docker-compose.monitoring.yaml, service: pushgateway }
 
   grafana:
     <<: *service
-    extends: { file: compose/monitoring.yaml, service: grafana }
+    extends: { file: docker-compose.monitoring.yaml, service: grafana }
 
   # OpenTelemetry — OTLP ingestion, traces and logs
   otel-collector:
     <<: *service
-    extends: { file: compose/otel.yaml, service: otel-collector }
+    extends: { file: docker-compose.otel.yaml, service: otel-collector }
     depends_on: [prometheus, tempo, loki]
 
   tempo:
     <<: *service
-    extends: { file: compose/otel.yaml, service: tempo }
+    extends: { file: docker-compose.otel.yaml, service: tempo }
 
   loki:
     <<: *service
-    extends: { file: compose/otel.yaml, service: loki }
+    extends: { file: docker-compose.otel.yaml, service: loki }
 
   # Host collection — shared with docker-compose.exporters.yaml
   nodeexporter:
     <<: *service
-    extends: { file: compose/exporters.yaml, service: nodeexporter }
+    extends: { file: docker-compose.exporters.yaml, service: nodeexporter }
     expose: [9100]
 
   cadvisor:
     <<: *service
-    extends: { file: compose/exporters.yaml, service: cadvisor }
+    extends: { file: docker-compose.exporters.yaml, service: cadvisor }
     expose: [8080]
+    # Only the standalone Linux exporter mounts /cgroup.
+    volumes: !override
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
 
   alloy:
     <<: *service
-    extends: { file: compose/exporters.yaml, service: alloy }
+    extends: { file: docker-compose.exporters.yaml, service: alloy }
     expose: [12345]
     environment:
       LOKI_HOST: loki:3100

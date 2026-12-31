@@ -9,16 +9,48 @@ x-exporter: &exporter
 services:
   nodeexporter:
     <<: *exporter
-    extends: { file: compose/exporters.yaml, service: nodeexporter }
+    image: prom/node-exporter:v1.13.1
+    container_name: nodeexporter
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.rootfs=/rootfs'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
 
   cadvisor:
     <<: *exporter
-    extends: { file: compose/exporters.yaml, service: cadvisor }
+    image: ghcr.io/google/cadvisor:0.62.0
+    container_name: cadvisor
+    privileged: true
+    devices:
+      - /dev/kmsg:/dev/kmsg
     volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
       - /cgroup:/cgroup:ro
+    command:
+      - '-housekeeping_interval=10s'
+      - '-docker_only=true'
+      - '--store_container_labels=false'
 
   alloy:
     <<: *exporter
-    extends: { file: compose/exporters.yaml, service: alloy }
+    image: grafana/alloy:v1.23.0
+    container_name: alloy
+    volumes:
+      - './alloy/config.alloy:/etc/alloy/config.alloy'
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --stability.level=public-preview
+      - /etc/alloy/config.alloy
     environment:
       LOKI_HOST: ${LOKI_HOST:-localhost:3100}

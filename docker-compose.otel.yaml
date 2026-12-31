@@ -4,7 +4,7 @@ services:
     container_name: otel-collector
     command: ['--config=/etc/otel-collector.yaml']
     volumes:
-      - ../otel/otel-collector.yaml:/etc/otel-collector.yaml:ro
+      - ./otel/otel-collector.yaml:/etc/otel-collector.yaml:ro
     ports:
       - '127.0.0.1:13133:13133' # health_check extension
       - '${OTLP_GRPC_PORT:-4317}:4317' # OTLP gRPC receiver
@@ -15,8 +15,8 @@ services:
     container_name: tempo
     command: ['-config.file=/etc/tempo.yaml']
     volumes:
-      - ../tempo/tempo.yaml:/etc/tempo.yaml:ro
-      - ../data/tempo:/var/tempo
+      - ./tempo/tempo.yaml:/etc/tempo.yaml:ro
+      - ./data/tempo:/var/tempo
     expose:
       - 14268
       - 3200
@@ -39,5 +39,5 @@ services:
     ports:
       - '3100:3100' # loki needs to be exposed so it receives logs
     volumes:
-      - ../loki/loki.yaml:/etc/loki/loki.yaml:ro
-      - ../data/loki:/tmp/loki
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - ./data/loki:/tmp/loki

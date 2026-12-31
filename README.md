@@ -25,8 +25,12 @@ five services.
 | OTLP/gRPC | `http://127.0.0.1:4317` | `OTLP_GRPC_PORT` |
 | OTLP/HTTP | `http://127.0.0.1:4318` | `OTLP_HTTP_PORT` |
 
-Only loopback ports are published. Grafana allows anonymous viewers to
-use Explore. Keep this configuration local and use it for development only.
+Only loopback ports are published. Grafana requires sign-in. On a fresh
+installation, sign in with `admin` / `admin` and change the password when
+prompted. To choose initial credentials, set `GF_SECURITY_ADMIN_USER` and
+`GF_SECURITY_ADMIN_PASSWORD` before the first start. Grafana keeps accounts
+in the `grafana-data` volume across restarts. The OTLP receivers are for
+local development only.
 
 For an instrumented application on the host, set these variables before
 launching it. Replace `my-service` with the application's name.

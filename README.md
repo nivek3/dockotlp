@@ -78,19 +78,6 @@ to logs by service and trace ID, and to span rates in Prometheus. Application
 metrics use `service_name`. Tempo-generated metrics use `service` and link
 exemplars to traces. Service graphs need matching client and server spans.
 
-### Smoke test
-
-With Python 3.8+ and the stack ready, run `python3 tests/smoke.py`. Set
-`GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD` in the shell to
-the **current** Grafana credentials if different from `admin` / `admin`.
-Export any `GRAFANA_PORT` and `OTLP_HTTP_PORT` overrides too. The script does
-not read Compose's `.env` file.
-
-The test writes one metric, server span and correlated log for
-`dockotlp-smoke`. It reads them through Grafana and checks that Tempo sent
-a latency exemplar with the same trace ID to Prometheus. It prints the ID
-on success and exits nonzero on failure.
-
 ### Rust example
 
 The [otel-kit microservices demo](https://github.com/nivek3/otel-kit/tree/main/examples/microservices#grafana-demo)
@@ -183,7 +170,7 @@ the Alloy HTTP server (12345) to trusted hosts.
    [Tempo 3.1 writes vParquet5](https://grafana.com/docs/tempo/latest/set-up-for-tracing/setup-tempo/upgrade/).
    Test historical queries against a copy of your data before switching over.
 4. Pull the selected Compose file's images and start with its command above.
-   Verify sign-in, run the smoke test and check a known historical trace.
+   Sign in to Grafana, verify all three signals in Explore and check a known historical trace.
    To roll back, stop the new stack and restore matching configuration,
    images and pre-upgrade backups together.
 

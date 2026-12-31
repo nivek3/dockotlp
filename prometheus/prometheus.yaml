@@ -10,7 +10,6 @@ global:
 # Load and evaluate rules in this file every 'evaluation_interval' seconds.
 rule_files:
   - 'alert.rules'
-  # - 'jenkins.rules'  # Enable only on hosts running Jenkins.
 
 scrape_configs:
   - job_name: 'nodeexporter'

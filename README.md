@@ -145,7 +145,7 @@ Prometheus (9090), Alertmanager (9093), Pushgateway (9091), Node Exporter
 
 - [Prometheus](prometheus/prometheus.yaml) receives OTLP metrics, accepts
   Tempo remote writes and scrapes six targets. [Host alerts](prometheus/alert.rules)
-  are enabled. Enable `jenkins.rules` only on hosts running Jenkins.
+  are enabled.
 - [Alertmanager](alertmanager/config.yaml) accepts alerts locally. Configure a
   receiver and route before expecting external notifications.
 - [Alloy](alloy/config.alloy) sends Docker logs to `loki:3100` on the Compose network.

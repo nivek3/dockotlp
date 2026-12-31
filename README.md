@@ -1,10 +1,69 @@
 # DockOTLP
 
-A comprehensive monitoring and OpenTelemetry solution for Docker environments, integrating Prometheus, Grafana, Loki, Promtail, Tempo, and AlertManager for complete observability.
+Run a local OpenTelemetry backend with Docker Compose. Send metrics, traces
+and logs to one OTLP endpoint and explore them in Grafana. For host and
+container monitoring, use the [full stack](#full-stack) instead.
+
+## Local OTLP stack
+
+Use Docker with a current Compose plugin that supports `up --wait`.
+
+```sh
+git clone https://github.com/nivek3/dockotlp.git
+cd dockotlp
+docker compose -f compose.local.yaml up -d --wait
+```
+
+This starts the [OpenTelemetry Collector](local/collector.yaml), Prometheus,
+Tempo, Loki and Grafana. No `.env` file, Docker socket, privileged containers
+or host monitoring agents are required. The health check waits for all
+five services.
+
+| Endpoint | Default | Override |
+| --- | --- | --- |
+| [Grafana Explore](http://127.0.0.1:3000/explore) | `http://127.0.0.1:3000` | `GRAFANA_PORT` |
+| OTLP/gRPC | `http://127.0.0.1:4317` | `OTLP_GRPC_PORT` |
+| OTLP/HTTP | `http://127.0.0.1:4318` | `OTLP_HTTP_PORT` |
+
+Only loopback ports are published. Grafana allows anonymous viewers to
+use Explore. Keep this configuration local and use it for development only.
+
+For an instrumented application on the host, set these variables before
+launching it. Replace `my-service` with the application's name.
+
+```sh
+export OTEL_SERVICE_NAME=my-service
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317
+export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+```
+
+In Explore, use the [provisioned data sources](local/datasources.yaml).
+Prometheus promotes `service.name` to `service_name`. In Tempo, search
+for `{ resource.service.name = "my-service" }`. In Loki, use
+`{service_name="my-service"}` and follow the TraceID link on a correlated log.
+
+### Try it with a Rust application
+
+The [otel-kit microservices demo](https://github.com/nivek3/otel-kit/tree/main/examples/microservices#grafana-demo)
+runs two Axum services and drives requests with k6. See HTTP latency in
+Grafana, follow an Articles request into Users in Tempo and find both
+responses in Loki by trace ID.
+
+[![Articles request rate, latency, traces and response logs in Grafana](docs/otel-kit.png)](https://github.com/nivek3/otel-kit/tree/main/examples/microservices#grafana-demo)
+
+The demo starts its own copy of this stack with an HTTP dashboard and
+a log processor. Stop the standalone stack first to free the ports.
+Use this command from the DockOTLP directory when finished.
+
+```sh
+docker compose -f compose.local.yaml down
+```
+
+## Full stack
 
 > This project is based on [dockprom](https://github.com/stefanprodan/dockprom) by Stefan Prodan, with additional OpenTelemetry integration and enhanced observability features.
 
-## Overview
+### Overview
 
 DockOTLP provides a complete observability stack for Docker hosts and containers, featuring:
 
@@ -19,32 +78,21 @@ DockOTLP provides a complete observability stack for Docker hosts and containers
 - **PushGateway**: Metrics gateway for short-lived jobs
 - **OpenTelemetry Collector**: Unified telemetry data collection and processing
 
-## Prerequisites
+### Quick start
 
-- Docker Engine >= 1.13
-- Docker Compose >= 1.11
+Clone the repository if needed, then set up the full stack from its root.
 
-## Quick Start
-
-1. Create necessary data directories:
-```bash
-mkdir -p data/{alertmanager,alloy,grafana,loki,prometheus,tempo}
-```
-
-Maybe you need to change the owner of the data directories:
-```bash
-chown -R 1000:1000 data
-```
-
-2. Clone the repository and set up the environment:
-```bash
-git clone https://github.com/iamnivekx/dockotlp.git
+```sh
+git clone https://github.com/nivek3/dockotlp.git
 cd dockotlp
+mkdir -p data/{alertmanager,alloy,grafana,loki,prometheus,tempo}
 cp grafana/grafana.ini.sample grafana/grafana.ini
 cp .env.sample .env
 ```
 
-3. Configure your environment variables in `.env`:
+The data directories must be writable by their respective containers.
+Configure your environment variables in `.env` before starting the services.
+
 ```bash
 GF_SECURITY_ADMIN_USER=admin
 GF_SECURITY_ADMIN_PASSWORD=changeme
@@ -52,12 +100,11 @@ GF_USERS_ALLOW_SIGN_UP=false
 GF_SERVER_ROOT_URL=https://grafana.example.com
 ```
 
-4. Start the services:
-```bash
-docker-compose up -d
+```sh
+docker compose up -d
 ```
 
-## Service Endpoints
+### Service Endpoints
 
 - **Grafana**: `http://<host-ip>:3000`
 - **Prometheus**: `http://<host-ip>:9090`
@@ -106,19 +153,9 @@ Tempo settings can be configured in `tempo/tempo.yaml`. For detailed configurati
 
 ### OpenTelemetry Collector Configuration
 
-OpenTelemetry Collector is the central component for receiving, processing, and exporting telemetry data. It supports multiple protocols and formats.
-
-**Key features:**
-- **OTLP Protocol**: Native OpenTelemetry protocol support
-- **Multiple Receivers**: gRPC, HTTP, Jaeger, Zipkin
-- **Data Processing**: Filtering, transformation, and routing
-- **Multiple Exporters**: Prometheus, Loki, Tempo, and more
-
-Configuration is managed in `otel/otel-collector.yaml`. The collector is configured to:
-- Receive OTLP data on ports 4317 (gRPC) and 4318 (HTTP)
-- Export metrics to Prometheus
-- Export logs to Loki
-- Export traces to Tempo
+The full stack uses [otel/otel-collector.yaml](otel/otel-collector.yaml)
+for OTLP traces and logs. Prometheus scrapes metrics separately. To send
+application metrics over OTLP, use the [local stack](#local-otlp-stack).
 
 ### Alloy Configuration
 

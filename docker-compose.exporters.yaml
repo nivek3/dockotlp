@@ -53,4 +53,4 @@ services:
       - --stability.level=public-preview
       - /etc/alloy/config.alloy
     environment:
-      LOKI_HOST: ${LOKI_HOST:-localhost:3100}
+      LOKI_HOST: ${LOKI_HOST:-loki:3100}

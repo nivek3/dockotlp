@@ -41,7 +41,7 @@ loki.write "to_loki" {
   endpoint {
 		url = string.format(
 			"http://%s/loki/api/v1/push",
-			coalesce(sys.env("LOKI_HOST"), "localhost:3100"),
+			coalesce(sys.env("LOKI_HOST"), "loki:3100"),
 		)
 	}
   external_labels = {}

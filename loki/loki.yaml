@@ -47,8 +47,16 @@ storage_config:
     # Directory for chunk storage
     directory: /tmp/loki/chunks
 
+# Keep retention markers on the same persistent volume as the chunks.
+compactor:
+  working_directory: /tmp/loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
 # Limits configuration for resource management
 limits_config:
+  # Apply time-based retention without accepting manual deletion requests.
+  deletion_mode: disabled
   # Data retention period (30 days)
   retention_period: 720h
   # Enable rejection of old samples

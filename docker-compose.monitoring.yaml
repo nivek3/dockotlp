@@ -65,5 +65,3 @@ services:
     extends: { file: docker-compose.exporters.yaml, service: alloy }
     profiles: [logs]
     expose: [12345]
-    environment:
-      LOKI_HOST: ${LOKI_HOST:-loki:3100}

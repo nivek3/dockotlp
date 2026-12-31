@@ -88,7 +88,18 @@ Open [Grafana dashboards](http://127.0.0.1:3000/dashboards) and select **Docker 
 or **Docker Containers**. Prometheus scrapes itself, Node Exporter, cAdvisor and
 Pushgateway. [Alertmanager](alertmanager/config.yaml) accepts [alerts](prometheus/alert.rules)
 locally. Configure a notification receiver and route for external delivery.
-This group does not start an OTLP endpoint or Loki.
+The base Prometheus accepts OTLP metrics on the internal network. This group
+leaves the Collector and Loki off and does not publish ports 4317 or 4318.
+
+Memory alerts evaluate each host separately. Disk alerts evaluate each
+writable filesystem, excluding virtual filesystems such as tmpfs and overlay.
+Both fire above 85% usage for 30 seconds. To run the [alert tests](prometheus/alert.test.yaml)
+without starting the stack, run
+
+```sh
+docker run --rm --network none -v "$PWD/prometheus:/etc/prometheus:ro" \
+  --entrypoint /bin/promtool prom/prometheus:v3.17.0 test rules /etc/prometheus/alert.test.yaml
+```
 
 ## Combined stack
 
@@ -215,7 +226,9 @@ default ports. Stop DockOTLP or choose alternate ports first.
 On another trusted Linux host, you only need
 [docker-compose.exporters.yaml](docker-compose.exporters.yaml) and
 [alloy/config.alloy](alloy/config.alloy) in their original relative locations.
-Set the monitoring host's address so Alloy can reach Loki.
+Alloy defaults to `loki:3100`. If the remote host cannot resolve `loki`,
+set `LOKI_HOST=your-monitoring-host:3100` in its `.env` file for future
+restarts and recreations, or override it for a single Compose command.
 
 ```sh
 LOKI_HOST=your-monitoring-host:3100 docker compose -f docker-compose.exporters.yaml up -d
@@ -227,6 +240,13 @@ Add the remote host's Node Exporter (9100) and cAdvisor (8080) endpoints to
 to those ports and the Alloy HTTP server (12345) to trusted hosts.
 
 ## Upgrading
+
+**Check log retention before starting Loki.** The [Loki compactor](loki/loki.yaml)
+now enforces the 30-day retention period on stored logs, including existing
+data. Back up historical logs first. To keep logs longer, adjust
+`limits_config.retention_period` before startup. The separate
+`reject_old_samples_max_age` setting controls incoming timestamps.
+Manual deletion requests are disabled.
 
 1. Pause writers, let the old stack flush and stop it using the old checkout.
    Back up `data/`, `grafana/grafana.ini` and `.env`. Keep the old image

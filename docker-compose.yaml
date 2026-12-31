@@ -2,216 +2,56 @@ networks:
   monitor-net:
     driver: bridge
 
+x-service: &service
+  restart: unless-stopped
+  networks: [monitor-net]
+  labels:
+    org.label-schema.group: monitoring
+
 services:
   prometheus:
-    image: prom/prometheus:v3.17.0
-    container_name: prometheus
-    volumes:
-      - ./prometheus:/etc/prometheus
-      - ./data/prometheus:/prometheus
-    command:
-      - '--config.file=/etc/prometheus/prometheus.yaml'
-      - '--storage.tsdb.path=/prometheus'
-      - '--web.enable-lifecycle'
-      - '--enable-feature=exemplar-storage'
-      - '--web.enable-remote-write-receiver'
-      - '--web.enable-otlp-receiver'
-    restart: unless-stopped
-    expose:
-      - 9090
-    networks:
-      - monitor-net
-    labels:
-      org.label-schema.group: 'monitoring'
+    <<: *service
+    extends: { file: compose/monitoring.yaml, service: prometheus }
 
   alertmanager:
-    image: prom/alertmanager:v0.35.1
-    container_name: alertmanager
-    volumes:
-      - ./alertmanager:/etc/alertmanager
-      - ./data/alertmanager:/alertmanager
-    command:
-      - '--config.file=/etc/alertmanager/config.yaml'
-      - '--storage.path=/alertmanager'
-    restart: unless-stopped
-    expose:
-      - 9093
-    networks:
-      - monitor-net
-    labels:
-      org.label-schema.group: 'monitoring'
-
-  nodeexporter:
-    image: prom/node-exporter:v1.13.1
-    container_name: nodeexporter
-    volumes:
-      - /proc:/host/proc:ro
-      - /sys:/host/sys:ro
-      - /:/rootfs:ro
-    command:
-      - '--path.procfs=/host/proc'
-      - '--path.rootfs=/rootfs'
-      - '--path.sysfs=/host/sys'
-      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
-    restart: unless-stopped
-    expose:
-      - 9100
-    networks:
-      - monitor-net
-    labels:
-      org.label-schema.group: 'monitoring'
-
-  cadvisor:
-    image: ghcr.io/google/cadvisor:0.62.0
-    container_name: cadvisor
-    privileged: true
-    devices:
-      - /dev/kmsg:/dev/kmsg
-    volumes:
-      - /:/rootfs:ro
-      - /var/run:/var/run:ro
-      - /sys:/sys:ro
-      - /var/lib/docker:/var/lib/docker:ro
-      #- /cgroup:/cgroup:ro #doesn't work on MacOS only for Linux
-    # https://github.com/stefanprodan/dockprom/pull/288/
-    command:
-      - '-housekeeping_interval=10s'
-      - '-docker_only=true'
-      - '--store_container_labels=false'
-    restart: unless-stopped
-    expose:
-      - 8080
-    networks:
-      - monitor-net
-    labels:
-      org.label-schema.group: 'monitoring'
-
-  grafana:
-    image: grafana/grafana:13.4.1
-    container_name: grafana
-    volumes:
-      - ./data/grafana:/var/lib/grafana
-      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
-      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
-      - ./grafana/dashboards:/etc/grafana/otlp:ro
-      - ./grafana/grafana.ini:/etc/grafana/grafana.ini:ro
-    environment:
-      - GF_SERVER_ROOT_URL=${GF_SERVER_ROOT_URL:-http://localhost:${GRAFANA_PORT:-3000}}
-      - GF_AUTH_ANONYMOUS_ENABLED=false
-      - GF_SECURITY_ADMIN_USER=${GF_SECURITY_ADMIN_USER:-admin}
-      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:?Set a Grafana admin password in .env}
-      - GF_USERS_ALLOW_SIGN_UP=${GF_USERS_ALLOW_SIGN_UP:-false}
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          for url in localhost:3000/api/health otel-collector:13133/
-          prometheus:9090/-/ready tempo:3200/ready loki:3100/ready;
-          do wget -q -T 2 -O /dev/null "http://$$url" || exit 1; done
-      interval: 5s
-      timeout: 12s
-      start_period: 45s
-      retries: 12
-    restart: unless-stopped
-    expose:
-      - 3000
-    ports:
-      - '${GRAFANA_PORT:-3000}:3000'
-    networks:
-      - monitor-net
-    labels:
-      org.label-schema.group: 'monitoring'
+    <<: *service
+    extends: { file: compose/monitoring.yaml, service: alertmanager }
 
   pushgateway:
-    image: prom/pushgateway:v1.11.4
-    container_name: pushgateway
-    restart: unless-stopped
-    expose:
-      - 9091
-    networks:
-      - monitor-net
-    labels:
-      org.label-schema.group: 'monitoring'
+    <<: *service
+    extends: { file: compose/monitoring.yaml, service: pushgateway }
+
+  grafana:
+    <<: *service
+    extends: { file: compose/monitoring.yaml, service: grafana }
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.167.0
-    container_name: otel-collector
-    restart: unless-stopped
-    command: ['--config=/etc/otel-collector.yaml']
-    volumes:
-      - ./otel/otel-collector.yaml:/etc/otel-collector.yaml:ro
-    ports:
-      - '127.0.0.1:13133:13133' # health_check extension
-      - '${OTLP_GRPC_PORT:-4317}:4317' # OTLP gRPC receiver
-      - '${OTLP_HTTP_PORT:-4318}:4318' # OTLP HTTP receiver
-    depends_on:
-      - prometheus
-      - tempo
-      - loki
-    networks:
-      - monitor-net
-    labels:
-      org.label-schema.group: 'monitoring'
-
-  alloy:
-    image: grafana/alloy:v1.23.0
-    container_name: alloy
-    volumes:
-      - './alloy/config.alloy:/etc/alloy/config.alloy'
-      - /var/lib/docker/containers:/var/lib/docker/containers:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    command: ['run', '--server.http.listen-addr=0.0.0.0:12345', '--stability.level=public-preview', '/etc/alloy/config.alloy']
-    restart: unless-stopped
-    expose:
-      - 12345
-    environment:
-      - LOKI_HOST=loki:3100
-    depends_on:
-      - otel-collector
-      - loki
-    networks:
-      - monitor-net
-    labels:
-      org.label-schema.group: 'monitoring'
+    <<: *service
+    extends: { file: compose/telemetry.yaml, service: otel-collector }
+    depends_on: [prometheus, tempo, loki]
 
   tempo:
-    image: grafana/tempo:3.1.2
-    container_name: tempo
-    restart: unless-stopped
-    command: ['-config.file=/etc/tempo.yaml']
-    volumes:
-      - ./tempo/tempo.yaml:/etc/tempo.yaml:ro
-      - ./data/tempo:/var/tempo
-    expose:
-      - 14268
-      - 3200
-      - 4317
-      - 4318
-      - 9411
-    ports:
-      - '127.0.0.1::14268' # jaeger ingest
-      - '127.0.0.1::3200' # tempo
-      - '127.0.0.1::4317' # otlp grpc
-      - '127.0.0.1::4318' # otlp http
-      - '127.0.0.1::9411' # zipkin
-    networks:
-      - monitor-net
-    labels:
-      org.label-schema.group: 'monitoring'
+    <<: *service
+    extends: { file: compose/telemetry.yaml, service: tempo }
 
   loki:
-    image: grafana/loki:3.7.11
-    container_name: loki
-    restart: unless-stopped
-    command: -config.file=/etc/loki/loki.yaml -config.expand-env=true
-    expose:
-      - 3100
-    ports:
-      - '3100:3100' # loki needs to be exposed so it receives logs
-    volumes:
-      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
-      - ./data/loki:/tmp/loki
-    networks:
-      - monitor-net
-    labels:
-      org.label-schema.group: 'monitoring'
+    <<: *service
+    extends: { file: compose/telemetry.yaml, service: loki }
+
+  nodeexporter:
+    <<: *service
+    extends: { file: compose/exporters.yaml, service: nodeexporter }
+    expose: [9100]
+
+  cadvisor:
+    <<: *service
+    extends: { file: compose/exporters.yaml, service: cadvisor }
+    expose: [8080]
+
+  alloy:
+    <<: *service
+    extends: { file: compose/exporters.yaml, service: alloy }
+    expose: [12345]
+    environment:
+      LOKI_HOST: loki:3100
+    depends_on: [otel-collector, loki]

@@ -7,8 +7,9 @@ Grafana with Prometheus, Tempo and Loki.
 | --- | --- | --- |
 | [Local development](#local-development) | `docker compose -f compose.local.yaml up -d --wait` | Five services, loopback only |
 | [Full stack](#full-stack) | `docker compose up -d --wait` after setup | Adds Linux host metrics, Docker logs, alerts and Pushgateway |
+| [Remote exporters](#remote-exporters) | `docker compose -f docker-compose.exporters.yaml up -d` | Three agents on another Linux host |
 
-Both modes use the same [Collector](otel/otel-collector.yaml), [Tempo](tempo/tempo.yaml),
+The local and full stacks use the same [Collector](otel/otel-collector.yaml), [Tempo](tempo/tempo.yaml),
 [Loki](loki/loki.yaml), [data sources](grafana/provisioning/datasources/datasource.yaml)
 and [service dashboard](grafana/dashboards/overview.json). The separate entry
 points keep the existing full-stack command and keep privileged containers and
@@ -104,6 +105,20 @@ Use a trusted Linux Docker host. cAdvisor needs privileged access and
 `/dev/kmsg`. Node Exporter reads the host filesystem and Alloy uses the
 Docker socket to collect container logs. Review these mounts before starting.
 
+[docker-compose.yaml](docker-compose.yaml) connects the services on
+`monitor-net` and declares their startup dependencies. It loads service
+definitions with Compose [`extends`](https://docs.docker.com/compose/how-tos/multiple-compose-files/extends/).
+
+| Edit | Services |
+| --- | --- |
+| [compose/monitoring.yaml](compose/monitoring.yaml) | Prometheus, Alertmanager, Pushgateway and Grafana |
+| [compose/telemetry.yaml](compose/telemetry.yaml) | OpenTelemetry Collector, Tempo and Loki |
+| [compose/exporters.yaml](compose/exporters.yaml) | Node Exporter, cAdvisor and Alloy |
+
+Run Compose from the repository root. Keep the `compose/` directory alongside
+the entry files when copying a deployment. Use `docker compose config --services`
+to list the assembled stack after configuration.
+
 On a fresh checkout, create writable data directories and configuration files.
 
 ```sh
@@ -133,11 +148,22 @@ Prometheus (9090), Alertmanager (9093), Pushgateway (9091), Node Exporter
   are enabled. Enable `jenkins.rules` only on hosts running Jenkins.
 - [Alertmanager](alertmanager/config.yaml) accepts alerts locally. Configure a
   receiver and route before expecting external notifications.
-- [Alloy](alloy/config.alloy) sends Docker logs to Loki. For the separate
-  [exporters-only deployment](docker-compose.exporters.yaml), set
-  `LOKI_HOST=your-monitoring-host:3100` and run
-  `docker compose -f docker-compose.exporters.yaml up -d` on the other host.
-  Add that host's scrape targets to Prometheus. These exporters use host networking.
+- [Alloy](alloy/config.alloy) sends Docker logs to `loki:3100` on the Compose network.
+
+## Remote exporters
+
+On another trusted Linux host, [docker-compose.exporters.yaml](docker-compose.exporters.yaml)
+reuses [the three exporter definitions](compose/exporters.yaml) with host
+networking. Keep [alloy/config.alloy](alloy/config.alloy) in the checkout.
+Set the monitoring host's address so Alloy can reach Loki.
+
+```sh
+LOKI_HOST=your-monitoring-host:3100 docker compose -f docker-compose.exporters.yaml up -d
+```
+
+Add the remote host's Node Exporter (9100) and cAdvisor (8080) endpoints to
+[Prometheus](prometheus/prometheus.yaml). Restrict access to those ports and
+the Alloy HTTP server (12345) to trusted hosts.
 
 ## Upgrading
 

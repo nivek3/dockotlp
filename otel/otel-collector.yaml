@@ -1,5 +1,7 @@
-# OTel Configuration File
-# Reference: https://github.com/grafana/intro-to-mltp/blob/main/otel/otel.yml
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
 receivers:
   otlp:
     protocols:
@@ -11,64 +13,41 @@ receivers:
         include_metadata: true
 
 processors:
-  batch:
-    timeout: 5s
-    send_batch_size: 100
-
   memory_limiter:
     check_interval: 1s
     limit_mib: 1000
 
 exporters:
-  # Exporter for sending trace data to Tempo.
-  otlp/traces:
-    # Send to the running Tempo service.
+  otlp_http/prometheus:
+    endpoint: http://prometheus:9090/api/v1/otlp
+    sending_queue:
+      batch: &batch
+        flush_timeout: 1s
+        min_size: 100
+  otlp_grpc/tempo:
     endpoint: tempo:4317
-    # TLS is not enabled for the instance.
     tls:
       insecure: true
     sending_queue:
-      enabled: true
-      num_consumers: 10
       queue_size: 5000
-
-  otlphttp:
+      batch: *batch
+  otlp_http/loki:
     endpoint: http://loki:3100/otlp
+    sending_queue:
+      batch: *batch
 
 service:
+  extensions: [health_check]
   pipelines:
-    # Define the trace pipeline.
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/prometheus]
     traces:
-      # Receive from the `otlp` receiver.
       receivers: [otlp]
-      # Use the `batch` processor to process received trace spans.
-      processors: [batch, memory_limiter]
-      # Comment out other `processor` definitions and uncomment the line below to use tail sampling.
-      #processors: [tail_sampling, batch]
-      # Comment out other `processor` definitions and uncomment the line below to generate service graph metrics
-      # from within the OpenTelemetry Collector.
-      #processors: [servicegraph, batch]
-      # Export to the `otlp/traces` exporter.
-      exporters: [otlp/traces]
-      # Comment out other `exporters` definitions and uncomment the line below to generate span metrics
-      # from within the OpenTelemetry Collector as well as exporting traces to Tempo.
-      #exporters: [otlp/grafana, spanmetrics]
-    # use the prometheus directory to scrape metrics from prometheus
-    # # # Define the metrics pipeline.
-    # metrics:
-    #   # Receive metrics from the `prometheus` receiver.
-    #   receivers: [otlp, prometheus]
-    #   # Comment out other `receivers` definitions and uncomment the line below to import spanmetrics as well
-    #   # as prometheus metrics.
-    #   #receivers: [otlp, prometheus, spanmetrics]
-    #   # Use the `batch` processor to process received metrics.
-    #   processors: [batch, memory_limiter]
-    #   # Export to the `otlp/metrics` exporter.
-    #   exporters: [otlp/metrics]
+      processors: [memory_limiter]
+      exporters: [otlp_grpc/tempo]
     logs:
       receivers: [otlp]
-      processors: [batch, memory_limiter]
-      exporters: [otlphttp]
-  telemetry:
-    logs:
-      level: 'info'
+      processors: [memory_limiter]
+      exporters: [otlp_http/loki]

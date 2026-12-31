@@ -19,3 +19,9 @@ global:
 #         username: 'Prometheus'
 #         channel: '#<channel-name>'
 #         api_url: 'https://hooks.slack.com/services/<webhook-id>'
+
+# Accept alerts locally until a notification integration is configured.
+route:
+  receiver: local
+receivers:
+  - name: local

@@ -1,6 +1,6 @@
 services:
   nodeexporter:
-    image: prom/node-exporter:v1.8.2
+    image: prom/node-exporter:v1.13.1
     container_name: nodeexporter
     volumes:
       - /proc:/host/proc:ro
@@ -19,7 +19,7 @@ services:
       tag: 'moon'
 
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.51.0
+    image: ghcr.io/google/cadvisor:0.62.0
     container_name: cadvisor
     privileged: true
     devices:
@@ -43,7 +43,7 @@ services:
       tag: 'moon'
 
   alloy:
-    image: grafana/alloy:v1.7.5
+    image: grafana/alloy:v1.23.0
     container_name: alloy
     volumes:
       - './alloy/config.alloy:/etc/alloy/config.alloy'
@@ -52,7 +52,7 @@ services:
     command: ['run', '--server.http.listen-addr=0.0.0.0:12345', '--stability.level=public-preview', '/etc/alloy/config.alloy']
     restart: unless-stopped
     environment:
-      - LOKI_HOST=loki:3100
+      - LOKI_HOST=${LOKI_HOST:-localhost:3100}
     network_mode: host
     labels:
       org.label-schema.group: 'monitoring'

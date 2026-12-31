@@ -56,7 +56,6 @@ limits_config:
   # Maximum age of samples to accept
   reject_old_samples_max_age: 720h
   # Rate limiting configuration
-  # 2MB burst, 1MB/s rate
   ingestion_rate_mb: 10
   ingestion_burst_size_mb: 20
   # Enable structured metadata
@@ -71,14 +70,7 @@ limits_config:
       ignore_defaults: true
       attributes_config:
         - action: index_label
-          regex: service.group
-
-# Table manager configuration for data retention
-table_manager:
-  # Enable automatic deletion of old data
-  retention_deletes_enabled: true
-  # Retention period for tables (14 days)
-  retention_period: 336h
+          attributes: [service.name, service.namespace, service.group]
 
 # Ruler configuration for alerting
 ruler:
@@ -91,20 +83,14 @@ ruler:
       # Directory for rule storage
       directory: /tmp/loki/rules
   # Path for Prometheus rules
-  rule_path: /loki/prom-rules
+  rule_path: /tmp/loki/prom-rules
   ring:
     kvstore:
       # Use in-memory storage for ring
       store: inmemory
-# By default, Loki will send anonymous, but uniquely-identifiable usage and configuration
-# analytics to Grafana Labs. These statistics are sent to https://stats.grafana.org/
-#
-# Statistics help us better understand how Loki is used, and they show us performance
-# levels for most users. This helps us prioritize features and documentation.
-# For more information on what's sent, look at
-# https://github.com/grafana/loki/blob/main/pkg/usagestats/stats.go
-# Refer to the buildReport method to see what goes into a report.
-#
-# If you would like to disable reporting, uncomment the following lines:
-#analytics:
-#  reporting_enabled: false
+
+pattern_ingester:
+  enabled: true
+
+analytics:
+  reporting_enabled: false

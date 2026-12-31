@@ -1,6 +1,15 @@
+x-exporter: &exporter
+  restart: unless-stopped
+  network_mode: host
+  labels:
+    org.label-schema.group: monitoring
+    source: docker
+    tag: moon
+
 services:
   nodeexporter:
-    image: prom/node-exporter:v1.8.2
+    <<: *exporter
+    image: prom/node-exporter:v1.13.1
     container_name: nodeexporter
     volumes:
       - /proc:/host/proc:ro
@@ -11,15 +20,10 @@ services:
       - '--path.rootfs=/rootfs'
       - '--path.sysfs=/host/sys'
       - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
-    restart: unless-stopped
-    network_mode: host
-    labels:
-      org.label-schema.group: 'monitoring'
-      source: 'docker'
-      tag: 'moon'
 
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.51.0
+    <<: *exporter
+    image: ghcr.io/google/cadvisor:0.62.0
     container_name: cadvisor
     privileged: true
     devices:
@@ -28,33 +32,25 @@ services:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
       - /sys:/sys:ro
-      - /var/lib/docker/:/var/lib/docker:ro
+      - /var/lib/docker:/var/lib/docker:ro
       - /cgroup:/cgroup:ro
     command:
       - '-housekeeping_interval=10s'
       - '-docker_only=true'
       - '--store_container_labels=false'
-    # https://github.com/stefanprodan/dockprom/pull/288/
-    restart: unless-stopped
-    network_mode: host
-    labels:
-      org.label-schema.group: 'monitoring'
-      source: 'docker'
-      tag: 'moon'
 
   alloy:
-    image: grafana/alloy:v1.7.5
+    <<: *exporter
+    image: grafana/alloy:v1.23.0
     container_name: alloy
     volumes:
       - './alloy/config.alloy:/etc/alloy/config.alloy'
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    command: ['run', '--server.http.listen-addr=0.0.0.0:12345', '--stability.level=public-preview', '/etc/alloy/config.alloy']
-    restart: unless-stopped
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --stability.level=public-preview
+      - /etc/alloy/config.alloy
     environment:
-      - LOKI_HOST=loki:3100
-    network_mode: host
-    labels:
-      org.label-schema.group: 'monitoring'
-      source: 'docker'
-      tag: 'moon'
+      LOKI_HOST: ${LOKI_HOST:-loki:3100}

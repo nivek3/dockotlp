@@ -1,0 +1,61 @@
+rule_files:
+  - alert.rules
+evaluation_interval: 15s
+
+tests:
+  - name: Low available memory on one host cannot be masked by a healthy peer
+    interval: 15s
+    input_series:
+      - series: 'node_memory_MemTotal_bytes{job="nodeexporter",instance="busy"}'
+        values: '100x4'
+      - series: 'node_memory_MemAvailable_bytes{job="nodeexporter",instance="busy"}'
+        values: '5x4'
+      - series: 'node_memory_MemTotal_bytes{job="nodeexporter",instance="healthy"}'
+        values: '100x4'
+      - series: 'node_memory_MemAvailable_bytes{job="nodeexporter",instance="healthy"}'
+        values: '80x4'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: high_memory_load
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: high_memory_load
+        exp_alerts:
+          - exp_labels: {severity: warning, job: nodeexporter, instance: busy}
+            exp_annotations:
+              summary: Server memory is almost full
+              description: Docker host memory usage is 95%. Reported by instance busy of job nodeexporter.
+
+  - name: Only full writable filesystems alert, with the affected mount in the message
+    interval: 15s
+    input_series:
+      - series: 'node_filesystem_size_bytes{instance="a",job="nodeexporter",fstype="ext4",mountpoint="/"}'
+        values: '100x4'
+      - series: 'node_filesystem_avail_bytes{instance="a",job="nodeexporter",fstype="ext4",mountpoint="/"}'
+        values: '2x4'
+      - series: 'node_filesystem_size_bytes{instance="a",job="nodeexporter",fstype="xfs",mountpoint="/data"}'
+        values: '100x4'
+      - series: 'node_filesystem_avail_bytes{instance="a",job="nodeexporter",fstype="xfs",mountpoint="/data"}'
+        values: '10x4'
+      - series: 'node_filesystem_size_bytes{instance="a",fstype="tmpfs",mountpoint="/run"}'
+        values: '100x4'
+      - series: 'node_filesystem_avail_bytes{instance="a",fstype="tmpfs",mountpoint="/run"}'
+        values: '0x4'
+      - series: 'node_filesystem_size_bytes{instance="a",fstype="ext4",mountpoint="/archive"}'
+        values: '100x4'
+      - series: 'node_filesystem_avail_bytes{instance="a",fstype="ext4",mountpoint="/archive"}'
+        values: '0x4'
+      - series: 'node_filesystem_readonly{instance="a",fstype="ext4",mountpoint="/archive"}'
+        values: '1x4'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: high_storage_load
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: a, job: nodeexporter, fstype: ext4, mountpoint: /}
+            exp_annotations:
+              summary: Server storage is almost full
+              description: Filesystem / on a is 98% used.
+          - exp_labels: {severity: warning, instance: a, job: nodeexporter, fstype: xfs, mountpoint: /data}
+            exp_annotations:
+              summary: Server storage is almost full
+              description: Filesystem /data on a is 90% used.

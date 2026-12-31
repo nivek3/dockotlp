@@ -1,0 +1,53 @@
+# Load after docker-compose.yaml.
+x-service: &service
+  restart: unless-stopped
+  networks: [monitor-net]
+  labels:
+    org.label-schema.group: monitoring
+
+# The standalone exporter file uses host networking.
+x-host-agent: &host-agent
+  <<: *service
+  network_mode: !reset null
+  labels: !override
+    org.label-schema.group: monitoring
+
+services:
+  prometheus:
+    volumes:
+      - ./prometheus/monitoring.yaml:/etc/dockotlp/scrapes/monitoring.yaml:ro
+
+  grafana:
+    volumes:
+      - ./grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/monitoring.yaml:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/monitoring:ro
+
+  pushgateway:
+    <<: *service
+    image: prom/pushgateway:v1.11.4
+    container_name: pushgateway
+    expose:
+      - 9091
+
+  # Host collection — shared with docker-compose.exporters.yaml
+  nodeexporter:
+    <<: *host-agent
+    extends: { file: docker-compose.exporters.yaml, service: nodeexporter }
+    expose: [9100]
+
+  cadvisor:
+    <<: *host-agent
+    extends: { file: docker-compose.exporters.yaml, service: cadvisor }
+    expose: [8080]
+    # Only the standalone Linux exporter mounts /cgroup.
+    volumes: !override
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+
+  alloy:
+    <<: *host-agent
+    extends: { file: docker-compose.exporters.yaml, service: alloy }
+    profiles: [logs]
+    expose: [12345]

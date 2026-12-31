@@ -1,0 +1,23 @@
+apiVersion: 1
+
+# Grafana cannot update the generated UID from older installations in place.
+# Clear the reserved names before loading the selected sources. Pruning alone
+# can leave Tempo and Loki behind after the first OTEL start on a fresh DB.
+deleteDatasources:
+  - name: Prometheus
+    orgId: 1
+  - name: Tempo
+    orgId: 1
+  - name: Loki
+    orgId: 1
+
+datasources:
+  - name: Prometheus
+    version: 2
+    uid: prometheus
+    type: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    # Keep jsonData last. start-grafana.sh appends any mounted options here.
+    jsonData:
+      timeInterval: 5s

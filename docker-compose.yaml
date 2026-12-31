@@ -9,6 +9,7 @@ x-service: &service
     org.label-schema.group: monitoring
 
 services:
+  # Monitoring — metrics, alerting and dashboards
   prometheus:
     <<: *service
     extends: { file: compose/monitoring.yaml, service: prometheus }
@@ -25,6 +26,7 @@ services:
     <<: *service
     extends: { file: compose/monitoring.yaml, service: grafana }
 
+  # Telemetry — OTLP ingestion, traces and logs
   otel-collector:
     <<: *service
     extends: { file: compose/telemetry.yaml, service: otel-collector }
@@ -38,6 +40,7 @@ services:
     <<: *service
     extends: { file: compose/telemetry.yaml, service: loki }
 
+  # Host collection — shared with docker-compose.exporters.yaml
   nodeexporter:
     <<: *service
     extends: { file: compose/exporters.yaml, service: nodeexporter }
